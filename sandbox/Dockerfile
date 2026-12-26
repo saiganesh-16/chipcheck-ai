@@ -9,6 +9,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     make \
     g++ \
     python3 \
+    python3-dev \
+    libpython3.12 \
     python3-pip \
     python3-venv \
     curl \

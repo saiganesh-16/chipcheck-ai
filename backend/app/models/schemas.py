@@ -46,3 +46,33 @@ class HealthResponse(BaseModel):
     """Health check response."""
 
     status: str = "ok"
+
+
+class SimulateRequest(BaseModel):
+    """Input payload for running a cocotb + Icarus Verilog simulation."""
+
+    filename: str = Field(..., min_length=1, description="Verilog source filename")
+    code: str = Field(..., description="Verilog/SystemVerilog RTL source code")
+    top_module: str = Field(..., min_length=1, description="Top-level Verilog module name")
+    testbench_code: str = Field(..., description="Python cocotb testbench code")
+
+
+class TestCaseResult(BaseModel):
+    """Outcome of an individual cocotb @cocotb.test() case."""
+
+    name: str
+    passed: bool
+    failure_message: str | None = None
+
+
+class SimulateResponse(BaseModel):
+    """Deterministic simulation result extracted from cocotb + Icarus Verilog."""
+
+    passed: bool
+    total_tests: int = Field(..., ge=0)
+    passed_tests: int = Field(..., ge=0)
+    failed_tests: int = Field(..., ge=0)
+    test_cases: list[TestCaseResult]
+    raw_sim_output: str
+    execution_time_ms: int = Field(..., ge=0)
+

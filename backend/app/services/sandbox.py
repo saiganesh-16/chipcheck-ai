@@ -70,21 +70,24 @@ def validate_source_size(code: str, max_bytes: int = MAX_FILE_SIZE_BYTES) -> Non
         )
 
 
-def run_in_sandbox(
-    filename: str,
-    code: str,
+def run_files_in_sandbox(
+    files: dict[str, str],
     command: list[str],
     timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
 ) -> SandboxResult:
-    """Write Verilog code to a temp host dir and run command inside chipcheck-sandbox."""
-    safe_filename = validate_filename(filename)
-    validate_source_size(code)
+    """Write validated files to a temp host dir and run command inside chipcheck-sandbox."""
+    validated_files: dict[str, bytes] = {}
+    for raw_name, content in files.items():
+        safe_name = validate_filename(raw_name)
+        validate_source_size(content)
+        validated_files[safe_name] = content.encode("utf-8")
 
     with tempfile.TemporaryDirectory(prefix="chipcheck_") as tmpdir:
         abs_dir = os.path.abspath(tmpdir)
-        host_file = os.path.join(abs_dir, safe_filename)
-        with open(host_file, "wb") as f:
-            f.write(code.encode("utf-8"))
+        for safe_name, raw_bytes in validated_files.items():
+            host_file = os.path.join(abs_dir, safe_name)
+            with open(host_file, "wb") as f:
+                f.write(raw_bytes)
 
         docker_cmd = [
             "docker",
@@ -126,3 +129,17 @@ def run_in_sandbox(
             stdout=proc.stdout or "",
             stderr=proc.stderr or "",
         )
+
+
+def run_in_sandbox(
+    filename: str,
+    code: str,
+    command: list[str],
+    timeout_seconds: int = DEFAULT_TIMEOUT_SECONDS,
+) -> SandboxResult:
+    """Write a single Verilog file to a temp host dir and run command inside chipcheck-sandbox."""
+    return run_files_in_sandbox(
+        files={filename: code},
+        command=command,
+        timeout_seconds=timeout_seconds,
+    )
