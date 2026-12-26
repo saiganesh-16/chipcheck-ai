@@ -1,0 +1,105 @@
+import { Cpu, FileCode2, Loader2, Play } from "lucide-react";
+import { BENCHMARK_PRESETS, type BenchmarkPreset } from "../presets/benchmarks";
+
+interface TopBarProps {
+  filename: string;
+  onFilenameChange: (filename: string) => void;
+  activePresetId: BenchmarkPreset["id"] | null;
+  onSelectPreset: (preset: BenchmarkPreset) => void;
+  onRunAnalysis: () => void;
+  isAnalyzing: boolean;
+}
+
+export function TopBar({
+  filename,
+  onFilenameChange,
+  activePresetId,
+  onSelectPreset,
+  onRunAnalysis,
+  isAnalyzing,
+}: TopBarProps) {
+  return (
+    <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-4 py-2.5">
+      <div className="flex items-center gap-3">
+        <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-cyan-500/30 bg-cyan-500/10 text-cyan-400">
+          <Cpu className="h-4 w-4" />
+        </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-sm font-semibold tracking-tight text-slate-100">
+              ChipCheck AI
+            </h1>
+            <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
+              Static RTL
+            </span>
+          </div>
+          <p className="text-[11px] text-slate-400">
+            Verible Syntax + Verilator &amp; Verible Lint (Docker Sandbox)
+          </p>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div
+          className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+          role="group"
+          aria-label="Benchmark presets"
+        >
+          <span className="px-2 text-[11px] font-medium text-slate-500">
+            Presets:
+          </span>
+          {BENCHMARK_PRESETS.map((preset) => {
+            const isActive = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                title={preset.description}
+                onClick={() => onSelectPreset(preset)}
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  isActive
+                    ? "bg-slate-800 text-cyan-300 shadow-sm"
+                    : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <label className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950 px-2.5 py-1.5 text-xs focus-within:border-cyan-500/70">
+          <FileCode2 className="h-3.5 w-3.5 text-slate-400" />
+          <span className="sr-only">Verilog filename</span>
+          <input
+            type="text"
+            value={filename}
+            onChange={(e) => onFilenameChange(e.target.value)}
+            placeholder="alu_8bit.v"
+            spellCheck={false}
+            className="w-36 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none"
+          />
+        </label>
+
+        <button
+          type="button"
+          onClick={onRunAnalysis}
+          disabled={isAnalyzing}
+          className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isAnalyzing ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Analyzing...
+            </>
+          ) : (
+            <>
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Run Static Analysis
+            </>
+          )}
+        </button>
+      </div>
+    </header>
+  );
+}
