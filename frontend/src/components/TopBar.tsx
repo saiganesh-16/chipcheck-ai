@@ -1,4 +1,4 @@
-import { Cpu, FileCode2, Loader2, Play } from "lucide-react";
+import { Cpu, FileCode2, FlaskConical, Loader2, Play } from "lucide-react";
 import { BENCHMARK_PRESETS, type BenchmarkPreset } from "../presets/benchmarks";
 
 interface TopBarProps {
@@ -7,7 +7,9 @@ interface TopBarProps {
   activePresetId: BenchmarkPreset["id"] | null;
   onSelectPreset: (preset: BenchmarkPreset) => void;
   onRunAnalysis: () => void;
+  onRunSimulation: () => void;
   isAnalyzing: boolean;
+  isSimulating: boolean;
 }
 
 export function TopBar({
@@ -16,8 +18,12 @@ export function TopBar({
   activePresetId,
   onSelectPreset,
   onRunAnalysis,
+  onRunSimulation,
   isAnalyzing,
+  isSimulating,
 }: TopBarProps) {
+  const isBusy = isAnalyzing || isSimulating;
+
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-4 py-2.5">
       <div className="flex items-center gap-3">
@@ -30,11 +36,11 @@ export function TopBar({
               ChipCheck AI
             </h1>
             <span className="rounded border border-slate-700 bg-slate-800 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-slate-400">
-              Static RTL
+              EDA Sandbox
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            Verible Syntax + Verilator &amp; Verible Lint (Docker Sandbox)
+            Verible + Verilator Lint &amp; Icarus + cocotb Simulation
           </p>
         </div>
       </div>
@@ -84,7 +90,7 @@ export function TopBar({
         <button
           type="button"
           onClick={onRunAnalysis}
-          disabled={isAnalyzing}
+          disabled={isBusy}
           className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isAnalyzing ? (
@@ -96,6 +102,25 @@ export function TopBar({
             <>
               <Play className="h-3.5 w-3.5 fill-current" />
               Run Static Analysis
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onRunSimulation}
+          disabled={isBusy}
+          className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:cursor-not-allowed disabled:opacity-60"
+        >
+          {isSimulating ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Simulating...
+            </>
+          ) : (
+            <>
+              <FlaskConical className="h-3.5 w-3.5" />
+              Run Simulation
             </>
           )}
         </button>

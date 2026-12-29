@@ -4,16 +4,21 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Clock,
   Cpu,
+  FlaskConical,
   ShieldCheck,
   Terminal,
   XCircle,
 } from "lucide-react";
 import type { AnalyzeResponse, LintIssue, PortInfo } from "../api/analyze";
+import type { SimulateResponse } from "../api/simulate";
 
 interface ResultsPanelProps {
   result: AnalyzeResponse | null;
+  simResult: SimulateResponse | null;
   isAnalyzing: boolean;
+  isSimulating: boolean;
   onSelectIssue: (issue: LintIssue) => void;
 }
 
@@ -42,15 +47,29 @@ function isErrorSeverity(severity: string): boolean {
 
 export function ResultsPanel({
   result,
+  simResult,
   isAnalyzing,
+  isSimulating,
   onSelectIssue,
 }: ResultsPanelProps) {
-  const [rawOpen, setRawOpen] = useState(false);
+  const [rawLintOpen, setRawLintOpen] = useState(false);
+  const [rawSimOpen, setRawSimOpen] = useState(false);
+  const [collapsedFailures, setCollapsedFailures] = useState<Record<string, boolean>>({});
 
   const errorCount =
     result?.lint_issues.filter((i) => isErrorSeverity(i.severity)).length ?? 0;
   const warningCount =
     result?.lint_issues.filter((i) => !isErrorSeverity(i.severity)).length ?? 0;
+
+  const hasAnyResult = Boolean(result || simResult);
+  const isBusy = isAnalyzing || isSimulating;
+
+  const toggleFailureMessage = (key: string) => {
+    setCollapsedFailures((prev) => ({
+      ...prev,
+      [key]: !prev[key],
+    }));
+  };
 
   return (
     <aside className="flex h-full flex-col overflow-hidden bg-slate-900/60">
@@ -67,24 +86,35 @@ export function ResultsPanel({
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {!result && !isAnalyzing && (
+        {!hasAnyResult && !isBusy && (
           <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/60 p-6 text-center">
             <Cpu className="mx-auto mb-2.5 h-8 w-8 text-slate-600" />
             <p className="text-sm font-medium text-slate-300">
-              No analysis results yet
+              No verification results yet
             </p>
             <p className="mt-1 text-xs text-slate-500">
-              Load a benchmark preset or edit Verilog RTL on the left, then
-              click <span className="text-cyan-400">Run Static Analysis</span>.
+              Load a benchmark preset or edit Verilog/testbench code on the
+              left, then click{" "}
+              <span className="text-cyan-400">Run Static Analysis</span> or{" "}
+              <span className="text-emerald-400">Run Simulation</span>.
             </p>
           </div>
         )}
 
-        {isAnalyzing && !result && (
-          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-6 text-center">
+        {isAnalyzing && (
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center">
             <p className="text-xs font-medium text-cyan-300">
               Running Verible syntax parser, Verilator lint, and Verible lint
               inside chipcheck-sandbox...
+            </p>
+          </div>
+        )}
+
+        {isSimulating && (
+          <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-center">
+            <p className="text-xs font-medium text-emerald-300">
+              Compiling with Icarus Verilog and running cocotb testbench inside
+              chipcheck-sandbox...
             </p>
           </div>
         )}
@@ -181,7 +211,9 @@ export function ResultsPanel({
                   {result.lint_issues.map((issue, idx) => {
                     const isErr = isErrorSeverity(issue.severity);
                     return (
-                      <li key={`${issue.tool}-${issue.rule_id}-${issue.line}-${issue.column}-${idx}`}>
+                      <li
+                        key={`${issue.tool}-${issue.rule_id}-${issue.line}-${issue.column}-${idx}`}
+                      >
                         <button
                           type="button"
                           onClick={() => onSelectIssue(issue)}
@@ -223,47 +255,166 @@ export function ResultsPanel({
                 </ul>
               )}
             </section>
+          </>
+        )}
 
-            {/* Raw Tool Output Drawer */}
-            <section className="rounded-xl border border-slate-800 bg-slate-950/70">
+        {/* Functional Simulation (Icarus + cocotb) */}
+        {simResult && (
+          <section className="rounded-xl border border-slate-800 bg-slate-950/70">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 px-3.5 py-2.5">
+              <div className="flex items-center gap-2">
+                <FlaskConical className="h-3.5 w-3.5 text-emerald-400" />
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                  Functional Simulation (Icarus + cocotb)
+                </h2>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span
+                  className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-semibold ${
+                    simResult.passed
+                      ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                      : "border-rose-500/40 bg-rose-500/15 text-rose-300"
+                  }`}
+                >
+                  {simResult.passed ? (
+                    <CheckCircle2 className="h-3 w-3" />
+                  ) : (
+                    <XCircle className="h-3 w-3" />
+                  )}
+                  {simResult.passed ? "PASS" : "FAIL"}
+                </span>
+                <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-200">
+                  {simResult.passed_tests} / {simResult.total_tests} passed
+                </span>
+                <span className="inline-flex items-center gap-1 rounded border border-slate-800 bg-slate-900 px-2 py-0.5 font-mono text-[11px] text-slate-400">
+                  <Clock className="h-3 w-3" />
+                  {simResult.execution_time_ms} ms
+                </span>
+              </div>
+            </div>
+
+            <ul className="divide-y divide-slate-800/70">
+              {simResult.test_cases.map((tc, idx) => {
+                const key = `${tc.name}-${idx}`;
+                const hasFailure = !tc.passed && Boolean(tc.failure_message);
+                const isExpanded = !collapsedFailures[key];
+
+                return (
+                  <li key={key} className="px-3.5 py-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        {tc.passed ? (
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
+                        ) : (
+                          <XCircle className="h-4 w-4 shrink-0 text-rose-400" />
+                        )}
+                        <span className="font-mono text-xs text-slate-100">
+                          {tc.name}
+                        </span>
+                      </div>
+
+                      {hasFailure ? (
+                        <button
+                          type="button"
+                          onClick={() => toggleFailureMessage(key)}
+                          className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] text-rose-300 hover:bg-rose-950/60"
+                        >
+                          {isExpanded ? (
+                            <>
+                              <ChevronDown className="h-3 w-3" />
+                              Hide details
+                            </>
+                          ) : (
+                            <>
+                              <ChevronRight className="h-3 w-3" />
+                              Show failure
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-medium text-emerald-400">
+                          Passed
+                        </span>
+                      )}
+                    </div>
+
+                    {hasFailure && isExpanded && (
+                      <pre className="mt-2 overflow-x-auto rounded-lg border border-rose-500/30 bg-rose-950/30 p-2.5 font-mono text-[11px] leading-relaxed text-rose-200 whitespace-pre-wrap">
+                        {tc.failure_message}
+                      </pre>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+
+            <div className="border-t border-slate-800">
               <button
                 type="button"
-                onClick={() => setRawOpen((prev) => !prev)}
-                className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 transition-colors hover:bg-slate-900/60"
+                onClick={() => setRawSimOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between px-3.5 py-2 text-left text-[11px] font-semibold uppercase tracking-wider text-slate-400 transition-colors hover:bg-slate-900/60 hover:text-slate-200"
               >
                 <span className="inline-flex items-center gap-2">
-                  <Terminal className="h-3.5 w-3.5 text-slate-400" />
-                  Raw Tool Output
+                  <Terminal className="h-3.5 w-3.5" />
+                  Raw Simulation Output
                 </span>
-                {rawOpen ? (
-                  <ChevronDown className="h-4 w-4 text-slate-400" />
+                {rawSimOpen ? (
+                  <ChevronDown className="h-4 w-4" />
                 ) : (
-                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                  <ChevronRight className="h-4 w-4" />
                 )}
               </button>
-
-              {rawOpen && (
-                <div className="space-y-3 border-t border-slate-800 p-3.5">
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium text-indigo-300">
-                      verilator --lint-only -Wall
-                    </div>
-                    <pre className="max-h-48 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
-                      {result.raw_verilator_output || "(no output)"}
-                    </pre>
-                  </div>
-                  <div>
-                    <div className="mb-1 text-[11px] font-medium text-sky-300">
-                      verible-verilog-lint
-                    </div>
-                    <pre className="max-h-48 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
-                      {result.raw_verible_output || "(no output)"}
-                    </pre>
-                  </div>
+              {rawSimOpen && (
+                <div className="border-t border-slate-800 p-3.5">
+                  <pre className="max-h-56 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
+                    {simResult.raw_sim_output || "(no simulation output)"}
+                  </pre>
                 </div>
               )}
-            </section>
-          </>
+            </div>
+          </section>
+        )}
+
+        {/* Raw Static Lint Output Drawer */}
+        {result && (
+          <section className="rounded-xl border border-slate-800 bg-slate-950/70">
+            <button
+              type="button"
+              onClick={() => setRawLintOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-slate-300 transition-colors hover:bg-slate-900/60"
+            >
+              <span className="inline-flex items-center gap-2">
+                <Terminal className="h-3.5 w-3.5 text-slate-400" />
+                Raw Lint Output
+              </span>
+              {rawLintOpen ? (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              )}
+            </button>
+
+            {rawLintOpen && (
+              <div className="space-y-3 border-t border-slate-800 p-3.5">
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-indigo-300">
+                    verilator --lint-only -Wall
+                  </div>
+                  <pre className="max-h-48 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
+                    {result.raw_verilator_output || "(no output)"}
+                  </pre>
+                </div>
+                <div>
+                  <div className="mb-1 text-[11px] font-medium text-sky-300">
+                    verible-verilog-lint
+                  </div>
+                  <pre className="max-h-48 overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-2.5 font-mono text-[11px] leading-relaxed text-slate-300">
+                    {result.raw_verible_output || "(no output)"}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </section>
         )}
       </div>
     </aside>
