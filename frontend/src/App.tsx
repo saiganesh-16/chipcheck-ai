@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
 import {
@@ -8,6 +14,7 @@ import {
   Code2,
   FileText,
   FlaskConical,
+  GripVertical,
   Loader2,
   Sparkles,
   Wand2,
@@ -16,6 +23,7 @@ import {
 import {
   diagnoseRtl,
   generateTestbench,
+  type AiMode,
   type DiagnoseResponse,
 } from "./api/ai";
 import {
@@ -42,6 +50,9 @@ interface AiTbInfo {
 }
 
 const MARKER_OWNER = "chipcheck-static-lint";
+const DEFAULT_LEFT_PANE_PCT = 52;
+const MIN_LEFT_PANE_PCT = 28;
+const MAX_LEFT_PANE_PCT = 72;
 
 function parseTopModuleFromCode(verilogCode: string): string | null {
   const match = verilogCode.match(/\bmodule\s+([A-Za-z_][A-Za-z0-9_$]*)/);
@@ -60,6 +71,10 @@ export function App() {
   const [activeTab, setActiveTab] = useState<EditorTab>("rtl");
   const [activePresetId, setActivePresetId] =
     useState<BenchmarkPreset["id"] | null>(defaultPreset.id);
+  const [aiMode, setAiMode] = useState<AiMode>("mentor");
+
+  const [leftPanePct, setLeftPanePct] = useState(DEFAULT_LEFT_PANE_PCT);
+  const [isDraggingDivider, setIsDraggingDivider] = useState(false);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
@@ -72,8 +87,48 @@ export function App() {
   const [aiDiagnosis, setAiDiagnosis] = useState<DiagnoseResponse | null>(null);
   const [aiTbInfo, setAiTbInfo] = useState<AiTbInfo | null>(null);
 
+  const splitContainerRef = useRef<HTMLElement | null>(null);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+
+  useEffect(() => {
+    if (!isDraggingDivider) return;
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const container = splitContainerRef.current;
+      if (!container) return;
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+
+      const rawPct = ((event.clientX - rect.left) / rect.width) * 100;
+      const clamped = Math.min(
+        MAX_LEFT_PANE_PCT,
+        Math.max(MIN_LEFT_PANE_PCT, rawPct)
+      );
+      setLeftPanePct(clamped);
+    };
+
+    const stopDragging = () => {
+      setIsDraggingDivider(false);
+    };
+
+    const prevCursor = document.body.style.cursor;
+    const prevUserSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopDragging);
+    window.addEventListener("pointercancel", stopDragging);
+
+    return () => {
+      document.body.style.cursor = prevCursor;
+      document.body.style.userSelect = prevUserSelect;
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopDragging);
+      window.removeEventListener("pointercancel", stopDragging);
+    };
+  }, [isDraggingDivider]);
 
   const syncMonacoMarkers = useCallback(
     (issues: LintIssue[]) => {
@@ -242,13 +297,14 @@ export function App() {
     }
   };
 
-  const handleAskAiDiagnose = async () => {
+  const handleAskAiDiagnose = async (overrideMode?: AiMode) => {
     const trimmedFilename = filename.trim();
     if (!trimmedFilename) {
       setErrorMessage("Please enter a Verilog filename before diagnosing.");
       return;
     }
 
+    const effectiveMode = overrideMode ?? aiMode;
     setErrorMessage(null);
 
     let analysisContext = result;
@@ -262,11 +318,13 @@ export function App() {
       const diagnosis = await diagnoseRtl({
         filename: trimmedFilename,
         code,
-        module_name: analysisContext.module_name || resolveTopModule(analysisContext),
+        module_name:
+          analysisContext.module_name || resolveTopModule(analysisContext),
         ports: analysisContext.ports,
         lint_issues: analysisContext.lint_issues,
         simulation_result: simResult,
         spec: specText.trim() || null,
+        mode: effectiveMode,
       });
       setAiDiagnosis(diagnosis);
     } catch (err) {
@@ -277,6 +335,17 @@ export function App() {
       setErrorMessage(msg);
     } finally {
       setIsDiagnosing(false);
+    }
+  };
+
+  const handleAiModeChange = (nextMode: AiMode) => {
+    setAiMode(nextMode);
+  };
+
+  const handleUnlockProAutoFix = async () => {
+    setAiMode("autofix");
+    if (!aiDiagnosis?.fixed_code.trim()) {
+      await handleAskAiDiagnose("autofix");
     }
   };
 
@@ -431,6 +500,10 @@ export function App() {
   const editorValue = activeTab === "rtl" ? code : testbenchCode;
   const isBusy = isAnalyzing || isSimulating || isDiagnosing || isGeneratingTb;
 
+  const leftPaneStyle = {
+    "--left-pane-width": `${leftPanePct}%`,
+  } as CSSProperties;
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
       <TopBar
@@ -438,9 +511,11 @@ export function App() {
         onFilenameChange={setFilename}
         activePresetId={activePresetId}
         onSelectPreset={handleSelectPreset}
+        aiMode={aiMode}
+        onAiModeChange={handleAiModeChange}
         onRunAnalysis={handleRunAnalysis}
         onRunSimulation={handleRunSimulation}
-        onAskAiDiagnose={handleAskAiDiagnose}
+        onAskAiDiagnose={() => void handleAskAiDiagnose()}
         isAnalyzing={isAnalyzing}
         isSimulating={isSimulating}
         isDiagnosing={isDiagnosing}
@@ -468,9 +543,15 @@ export function App() {
         </div>
       )}
 
-      <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Left Pane (~60%): Spec Drawer + Tabbed Monaco Editor */}
-        <section className="flex min-h-0 flex-1 flex-col border-b border-slate-800 lg:w-[60%] lg:flex-none lg:border-b-0 lg:border-r">
+      <main
+        ref={splitContainerRef}
+        className="flex min-h-0 flex-1 flex-col lg:flex-row"
+      >
+        {/* Left Pane (resizable 28%-72%, default 52%): Spec Drawer + Tabbed Monaco Editor */}
+        <section
+          style={leftPaneStyle}
+          className="flex min-h-0 flex-1 flex-col border-b border-slate-800 lg:w-[var(--left-pane-width)] lg:flex-none lg:border-b-0"
+        >
           {/* Collapsible Design Spec Drawer */}
           <div className="border-b border-slate-800 bg-slate-900/60">
             <button
@@ -574,7 +655,11 @@ export function App() {
             </span>
           </div>
 
-          <div className="min-h-0 flex-1">
+          <div
+            className={`min-h-0 flex-1 ${
+              isDraggingDivider ? "pointer-events-none" : ""
+            }`}
+          >
             <Editor
               height="100%"
               path={editorPath}
@@ -597,13 +682,43 @@ export function App() {
           </div>
         </section>
 
-        {/* Right Pane (~40%): Tool-Verified Facts + AI Verification Assistant */}
-        <section className="min-h-0 flex-1 lg:w-[40%] lg:flex-none">
+        {/* Draggable Vertical Split Divider (Desktop) */}
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Resize code editor and results panel (double-click to reset)"
+          aria-valuemin={MIN_LEFT_PANE_PCT}
+          aria-valuemax={MAX_LEFT_PANE_PCT}
+          aria-valuenow={Math.round(leftPanePct)}
+          title="Drag to resize panes • Double-click to reset (52%)"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            setIsDraggingDivider(true);
+          }}
+          onDoubleClick={() => setLeftPanePct(DEFAULT_LEFT_PANE_PCT)}
+          className={`group hidden w-2 shrink-0 cursor-col-resize items-center justify-center border-x border-slate-800 transition-colors lg:flex ${
+            isDraggingDivider
+              ? "bg-cyan-500/30"
+              : "bg-slate-900 hover:bg-cyan-500/20"
+          }`}
+        >
+          <GripVertical
+            className={`h-5 w-3.5 transition-opacity ${
+              isDraggingDivider
+                ? "text-cyan-300 opacity-100"
+                : "text-slate-500 opacity-60 group-hover:text-cyan-300 group-hover:opacity-100"
+            }`}
+          />
+        </div>
+
+        {/* Right Pane: Tool-Verified Facts + AI Verification Assistant */}
+        <section className="min-h-0 min-w-0 flex-1">
           <ResultsPanel
             result={result}
             simResult={simResult}
             aiDiagnosis={aiDiagnosis}
             aiTbInfo={aiTbInfo}
+            aiMode={aiMode}
             isAnalyzing={isAnalyzing}
             isSimulating={isSimulating}
             isDiagnosing={isDiagnosing}
@@ -611,6 +726,7 @@ export function App() {
             onSelectIssue={handleSelectIssue}
             onJumpToLine={(line) => handleJumpToLine(line)}
             onApplyFixAndVerify={handleApplyFixAndVerify}
+            onUnlockProAutoFix={() => void handleUnlockProAutoFix()}
           />
         </section>
       </main>

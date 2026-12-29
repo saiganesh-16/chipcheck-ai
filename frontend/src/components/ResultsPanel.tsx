@@ -1,21 +1,27 @@
 import { useState } from "react";
 import {
   AlertTriangle,
+  BookOpen,
   Bot,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Cpu,
+  Crown,
   FlaskConical,
+  GraduationCap,
+  Lightbulb,
+  ListChecks,
   Loader2,
+  Lock,
   ShieldCheck,
   Sparkles,
   Terminal,
   Wrench,
   XCircle,
 } from "lucide-react";
-import type { BugExplanation, DiagnoseResponse } from "../api/ai";
+import type { AiMode, BugExplanation, DiagnoseResponse } from "../api/ai";
 import type { AnalyzeResponse, LintIssue, PortInfo } from "../api/analyze";
 import type { SimulateResponse } from "../api/simulate";
 
@@ -30,6 +36,7 @@ interface ResultsPanelProps {
   simResult: SimulateResponse | null;
   aiDiagnosis: DiagnoseResponse | null;
   aiTbInfo: AiTbInfo | null;
+  aiMode: AiMode;
   isAnalyzing: boolean;
   isSimulating: boolean;
   isDiagnosing: boolean;
@@ -37,6 +44,7 @@ interface ResultsPanelProps {
   onSelectIssue: (issue: LintIssue) => void;
   onJumpToLine: (line: number) => void;
   onApplyFixAndVerify: (fixedCode: string) => void;
+  onUnlockProAutoFix: () => void;
 }
 
 function directionBadgeClass(direction: PortInfo["direction"]): string {
@@ -78,6 +86,7 @@ export function ResultsPanel({
   simResult,
   aiDiagnosis,
   aiTbInfo,
+  aiMode,
   isAnalyzing,
   isSimulating,
   isDiagnosing,
@@ -85,12 +94,19 @@ export function ResultsPanel({
   onSelectIssue,
   onJumpToLine,
   onApplyFixAndVerify,
+  onUnlockProAutoFix,
 }: ResultsPanelProps) {
   const [rawLintOpen, setRawLintOpen] = useState(false);
   const [rawSimOpen, setRawSimOpen] = useState(false);
   const [collapsedFailures, setCollapsedFailures] = useState<
     Record<string, boolean>
   >({});
+  const [collapsedDeepDive, setCollapsedDeepDive] = useState<
+    Record<string, boolean>
+  >({});
+  const [openEvidence, setOpenEvidence] = useState<Record<string, boolean>>(
+    {}
+  );
 
   const errorCount =
     result?.lint_issues.filter((i) => isErrorSeverity(i.severity)).length ?? 0;
@@ -102,10 +118,15 @@ export function ResultsPanel({
   const isAnyBusy = isToolBusy || isDiagnosing || isGeneratingTb;
 
   const toggleFailureMessage = (key: string) => {
-    setCollapsedFailures((prev) => ({
-      ...prev,
-      [key]: !prev[key],
-    }));
+    setCollapsedFailures((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleDeepDive = (key: string) => {
+    setCollapsedDeepDive((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleEvidence = (key: string) => {
+    setOpenEvidence((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   return (
@@ -467,26 +488,42 @@ export function ResultsPanel({
                 AI Verification Assistant
               </h2>
             </div>
-            <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
-              <Sparkles className="h-3 w-3" />
-              AI-Suggested (Unverified)
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                {aiMode === "mentor" ? (
+                  <>
+                    <GraduationCap className="h-3 w-3 text-amber-300" />
+                    Mentor Mode
+                  </>
+                ) : (
+                  <>
+                    <Crown className="h-3 w-3 text-emerald-300" />
+                    Pro Auto-Fix
+                  </>
+                )}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                <Sparkles className="h-3 w-3" />
+                AI-Suggested (Unverified)
+              </span>
+            </div>
           </div>
 
           <div className="space-y-3 p-3.5">
             {isDiagnosing && (
               <div className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                 <span>
-                  Analyzing tool-verified lint and simulation evidence with
-                  Gemini...
+                  {aiMode === "mentor"
+                    ? "Preparing beginner-friendly mentor guide grounded in tool evidence..."
+                    : "Preparing mentor guide and Pro auto-fix grounded in tool evidence..."}
                 </span>
               </div>
             )}
 
             {isGeneratingTb && (
               <div className="flex items-center gap-2 rounded-lg border border-amber-500/20 bg-amber-500/5 p-3 text-xs text-amber-200">
-                <Loader2 className="h-4 w-4 animate-spin shrink-0" />
+                <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                 <span>
                   Generating spec-driven cocotb 2.1.0 testbench from extracted
                   ports...
@@ -498,14 +535,13 @@ export function ResultsPanel({
               !aiTbInfo &&
               !isDiagnosing &&
               !isGeneratingTb && (
-                <p className="text-xs text-slate-400">
-                  Click <span className="text-amber-300">Ask AI to Diagnose</span>{" "}
-                  for grounded root-cause explanations and a candidate RTL fix, or
-                  expand{" "}
-                  <span className="text-amber-300">
-                    Design Spec (for AI Testbench)
-                  </span>{" "}
-                  to generate a spec-driven cocotb testbench.
+                <p className="text-xs leading-relaxed text-slate-400">
+                  Click{" "}
+                  <span className="text-amber-300">Ask AI to Diagnose</span> for
+                  beginner-friendly explanations and step-by-step guidance in{" "}
+                  <span className="text-amber-200">Mentor Mode</span> (or switch
+                  to <span className="text-emerald-300">Pro Auto-Fix</span> for
+                  one-click patching).
                 </p>
               )}
 
@@ -526,7 +562,9 @@ export function ResultsPanel({
                           : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                       }`}
                     >
-                      {aiTbInfo.unverified ? "Unverified" : "Executed in Sandbox"}
+                      {aiTbInfo.unverified
+                        ? "Unverified"
+                        : "Executed in Sandbox"}
                     </span>
                   </div>
                 </div>
@@ -541,10 +579,10 @@ export function ResultsPanel({
             )}
 
             {aiDiagnosis && (
-              <div className="space-y-3">
+              <div className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-medium text-slate-400">
-                    Grounded Diagnosis Summary
+                    Mentor Summary
                   </span>
                   <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300">
                     Model: {aiDiagnosis.model_used}
@@ -556,63 +594,178 @@ export function ResultsPanel({
                 </p>
 
                 {aiDiagnosis.bugs.length > 0 && (
-                  <ul className="space-y-2.5">
-                    {aiDiagnosis.bugs.map((bug, idx) => (
-                      <li
-                        key={`${bug.title}-${idx}`}
-                        className="rounded-lg border border-slate-800 bg-slate-900/50 p-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${bugSeverityBadgeClass(
-                                bug.severity
-                              )}`}
-                            >
-                              {bug.severity}
-                            </span>
-                            <span className="text-xs font-semibold text-slate-100">
-                              {bug.title}
-                            </span>
+                  <ul className="space-y-3">
+                    {aiDiagnosis.bugs.map((bug, idx) => {
+                      const key = `${bug.title}-${idx}`;
+                      const showDeepDive = !collapsedDeepDive[key];
+                      const showEvidence = Boolean(openEvidence[key]);
+                      const briefText = bug.brief_tip || bug.root_cause;
+                      const mentorText =
+                        bug.mentor_explanation || bug.root_cause;
+
+                      return (
+                        <li
+                          key={key}
+                          className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3.5"
+                        >
+                          {/* Bug Header */}
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span
+                                className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase ${bugSeverityBadgeClass(
+                                  bug.severity
+                                )}`}
+                              >
+                                {bug.severity}
+                              </span>
+                              <span className="text-xs font-semibold text-slate-100">
+                                {bug.title}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              {bug.line !== null && (
+                                <button
+                                  type="button"
+                                  onClick={() => onJumpToLine(bug.line!)}
+                                  className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                                >
+                                  Ln {bug.line}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => toggleDeepDive(key)}
+                                className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:bg-slate-800"
+                              >
+                                <BookOpen className="h-3 w-3 text-amber-300" />
+                                {showDeepDive ? "Brief" : "Deep-Dive"}
+                              </button>
+                            </div>
                           </div>
-                          {bug.line !== null && (
+
+                          {/* In Brief (always visible) */}
+                          <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 text-xs leading-relaxed text-amber-100">
+                            <span className="font-semibold text-amber-300">
+                              In Brief:{" "}
+                            </span>
+                            {briefText}
+                          </div>
+
+                          {/* Mentor Deep-Dive */}
+                          {showDeepDive && (
+                            <div className="space-y-1 rounded-lg border border-slate-800/80 bg-slate-950/60 p-2.5">
+                              <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                                Mentor Deep-Dive
+                              </div>
+                              <p className="text-xs leading-relaxed text-slate-200">
+                                {mentorText}
+                              </p>
+                            </div>
+                          )}
+
+                          {/* Try Fixing It Yourself */}
+                          {bug.how_to_fix_steps.length > 0 && (
+                            <div className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/50 p-2.5">
+                              <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                                <ListChecks className="h-3.5 w-3.5" />
+                                Try Fixing It Yourself
+                              </div>
+                              <ol className="list-decimal space-y-1 pl-4 text-xs leading-relaxed text-slate-200">
+                                {bug.how_to_fix_steps.map((step, sIdx) => (
+                                  <li key={sIdx}>{step}</li>
+                                ))}
+                              </ol>
+                            </div>
+                          )}
+
+                          {/* Better Way to Code It */}
+                          {bug.better_coding_practice && (
+                            <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-2.5 text-xs leading-relaxed text-emerald-100">
+                              <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-300">
+                                <Lightbulb className="h-3.5 w-3.5" />
+                                Better Way to Code It
+                              </div>
+                              <p>{bug.better_coding_practice}</p>
+                            </div>
+                          )}
+
+                          {/* Collapsible Tool Evidence */}
+                          <div>
                             <button
                               type="button"
-                              onClick={() => onJumpToLine(bug.line!)}
-                              className="rounded border border-cyan-500/30 bg-cyan-500/10 px-1.5 py-0.5 font-mono text-[11px] text-cyan-300 hover:bg-cyan-500/20"
+                              onClick={() => toggleEvidence(key)}
+                              className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 hover:text-slate-200"
                             >
-                              Ln {bug.line}
+                              {showEvidence ? (
+                                <ChevronDown className="h-3.5 w-3.5" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5" />
+                              )}
+                              Tool Evidence
                             </button>
-                          )}
-                        </div>
-
-                        <p className="mt-2 text-xs leading-relaxed text-slate-300">
-                          <span className="font-semibold text-slate-200">
-                            Root Cause:{" "}
-                          </span>
-                          {bug.root_cause}
-                        </p>
-
-                        <div className="mt-2 rounded border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[11px] text-slate-400">
-                          <span className="font-semibold text-slate-300">
-                            Evidence:{" "}
-                          </span>
-                          {bug.evidence}
-                        </div>
-                      </li>
-                    ))}
+                            {showEvidence && (
+                              <div className="mt-1.5 rounded border border-slate-800 bg-slate-950/90 px-2.5 py-1.5 font-mono text-[11px] text-slate-400">
+                                {bug.evidence}
+                              </div>
+                            )}
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
 
-                <button
-                  type="button"
-                  disabled={isAnyBusy}
-                  onClick={() => onApplyFixAndVerify(aiDiagnosis.fixed_code)}
-                  className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-500 to-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-md transition-opacity hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  Apply Fix &amp; Re-Verify in Sandbox
-                </button>
+                {/* Overall Reusable Pro Tip */}
+                {aiDiagnosis.overall_pro_tip && (
+                  <div className="rounded-xl border border-cyan-500/25 bg-cyan-500/10 p-3 text-xs leading-relaxed text-cyan-100">
+                    <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                      <Lightbulb className="h-3.5 w-3.5" />
+                      Pro RTL Takeaway for Future Designs
+                    </div>
+                    <p>{aiDiagnosis.overall_pro_tip}</p>
+                  </div>
+                )}
+
+                {/* Two-Tier Action Area: Mentor Mode (Locked Pro) vs Pro Auto-Fix */}
+                {aiMode === "autofix" && aiDiagnosis.fixed_code.trim() ? (
+                  <button
+                    type="button"
+                    disabled={isAnyBusy}
+                    onClick={() => onApplyFixAndVerify(aiDiagnosis.fixed_code)}
+                    className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-to-r from-amber-500 to-emerald-500 px-4 py-2.5 text-xs font-bold text-slate-950 shadow-md transition-opacity hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    Apply Fix &amp; Re-Verify in Sandbox
+                  </button>
+                ) : (
+                  <div className="rounded-xl border border-slate-700/80 bg-slate-900/70 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-300">
+                          <Lock className="h-3.5 w-3.5" />
+                        </div>
+                        <div>
+                          <div className="text-xs font-semibold text-slate-100">
+                            Auto-Fix &amp; Re-Verify (Pro)
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            Mentor Mode guides you to fix the RTL yourself
+                            first so the concept sticks.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isAnyBusy}
+                        onClick={onUnlockProAutoFix}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 transition-colors hover:bg-emerald-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        <Crown className="h-3.5 w-3.5 text-amber-300" />
+                        Switch to Pro Auto-Fix
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

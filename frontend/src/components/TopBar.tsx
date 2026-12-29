@@ -1,11 +1,14 @@
 import {
   Cpu,
+  Crown,
   FileCode2,
   FlaskConical,
+  GraduationCap,
   Loader2,
   Play,
   Sparkles,
 } from "lucide-react";
+import type { AiMode } from "../api/ai";
 import { BENCHMARK_PRESETS, type BenchmarkPreset } from "../presets/benchmarks";
 
 interface TopBarProps {
@@ -13,6 +16,8 @@ interface TopBarProps {
   onFilenameChange: (filename: string) => void;
   activePresetId: BenchmarkPreset["id"] | null;
   onSelectPreset: (preset: BenchmarkPreset) => void;
+  aiMode: AiMode;
+  onAiModeChange: (mode: AiMode) => void;
   onRunAnalysis: () => void;
   onRunSimulation: () => void;
   onAskAiDiagnose: () => void;
@@ -28,6 +33,8 @@ export function TopBar({
   onFilenameChange,
   activePresetId,
   onSelectPreset,
+  aiMode,
+  onAiModeChange,
   onRunAnalysis,
   onRunSimulation,
   onAskAiDiagnose,
@@ -102,6 +109,42 @@ export function TopBar({
           />
         </label>
 
+        {/* Mentor Mode / Pro Auto-Fix Pill Toggle */}
+        <div
+          className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
+          role="group"
+          aria-label="AI assistance mode"
+        >
+          <button
+            type="button"
+            onClick={() => onAiModeChange("mentor")}
+            disabled={isBusy}
+            title="Free Mentor Mode: step-by-step guidance so you learn and edit RTL yourself"
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              aiMode === "mentor"
+                ? "bg-amber-500/20 text-amber-200 shadow-sm"
+                : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+            }`}
+          >
+            <GraduationCap className="h-3.5 w-3.5" />
+            Mentor (Free)
+          </button>
+          <button
+            type="button"
+            onClick={() => onAiModeChange("autofix")}
+            disabled={isBusy}
+            title="Pro Auto-Fix Demo Preview: unlocks one-click Apply Fix & Re-Verify in Sandbox"
+            className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              aiMode === "autofix"
+                ? "bg-gradient-to-r from-amber-500/25 to-emerald-500/25 text-emerald-200 shadow-sm"
+                : "text-slate-400 hover:bg-slate-900 hover:text-slate-200"
+            }`}
+          >
+            <Crown className="h-3.5 w-3.5 text-amber-300" />
+            Pro Auto-Fix
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={onRunAnalysis}
@@ -145,9 +188,9 @@ export function TopBar({
           onClick={onAskAiDiagnose}
           disabled={isBusy || !canDiagnose}
           title={
-            canDiagnose
-              ? "Explain tool-reported bugs and propose an unverified fix"
-              : "Run Static Analysis or Simulation first (or click with RTL loaded)"
+            aiMode === "mentor"
+              ? "Ask AI Mentor to explain bugs and guide you step-by-step"
+              : "Ask Pro AI to explain bugs and prepare a one-click fix"
           }
           className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 shadow-sm transition-colors hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-400/50 disabled:cursor-not-allowed disabled:opacity-50"
         >

@@ -81,9 +81,14 @@ def test_ai_diagnose_schema_and_fence_stripping(
                 "severity": "functional",
                 "root_cause": "op == 2'b01 computes a + b instead of a - b.",
                 "evidence": "test_alu_sub failed: SUB failed for a=50, b=15",
+                "brief_tip": "Use '-' instead of '+' for subtraction.",
+                "mentor_explanation": "Think of op == 2'b01 like pressing the minus button on a calculator.",
+                "how_to_fix_steps": ["Go to line 14", "Replace a + b with a - b"],
+                "better_coding_practice": "Use a case(op) statement with a default branch.",
             }
         ],
         fixed_code="```systemverilog\nmodule alu_8bit; endmodule\n```",
+        overall_pro_tip="Always cover every opcode in combinational logic.",
     )
     fake_models = _FakeModels(response=SimpleNamespace(parsed=fake_parsed, text=""))
     monkeypatch.setattr(
@@ -109,15 +114,74 @@ def test_ai_diagnose_schema_and_fence_stripping(
                     "message": "Latch inferred for signal 'result'",
                 }
             ],
+            "mode": "autofix",
         },
     )
     assert resp.status_code == 200, resp.text
     data = resp.json()
     assert data["verification_status"] == "unverified"
     assert data["model_used"] == "gemini-2.5-flash"
+    assert data["mode_used"] == "autofix"
     assert data["fixed_code"] == "module alu_8bit; endmodule\n"
+    assert data["overall_pro_tip"] == "Always cover every opcode in combinational logic."
     assert len(data["bugs"]) == 1
     assert data["bugs"][0]["severity"] == "functional"
+    assert data["bugs"][0]["brief_tip"] == "Use '-' instead of '+' for subtraction."
+
+
+def test_ai_diagnose_mentor_mode_clears_fixed_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", "test-key")
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
+
+    fake_parsed = ai_assistant._DiagnoseLLMOutput(
+        summary="You're very close—just one missing branch and one operator mix-up.",
+        bugs=[
+            {
+                "title": "Unintentional memory latch on result",
+                "line": 10,
+                "severity": "warning",
+                "root_cause": "Missing branch for op == 2'b11 leaves result unassigned.",
+                "evidence": "Verilator LATCH warning on line 10",
+                "brief_tip": "Always give result a value for every possible op input.",
+                "mentor_explanation": "Imagine a whiteboard that nobody erases when op is 3.",
+                "how_to_fix_steps": [
+                    "Check line 10's always block.",
+                    "Add an else branch for op == 2'b11.",
+                ],
+                "better_coding_practice": "Assign result = 8'd0 at the top of always_comb.",
+            }
+        ],
+        fixed_code="module should_be_stripped; endmodule\n",
+        overall_pro_tip="Use always_comb with default assignments to prevent latches.",
+    )
+    fake_models = _FakeModels(response=SimpleNamespace(parsed=fake_parsed, text=""))
+    monkeypatch.setattr(
+        ai_assistant,
+        "_default_client_factory",
+        lambda _key: _FakeClient(fake_models),
+    )
+
+    resp = client.post(
+        "/api/ai/diagnose",
+        json={
+            "filename": "alu_8bit_buggy.v",
+            "code": "module alu_8bit; endmodule\n",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    data = resp.json()
+    assert data["mode_used"] == "mentor"
+    assert data["fixed_code"] == ""
+    assert data["overall_pro_tip"] == (
+        "Use always_comb with default assignments to prevent latches."
+    )
+    bug = data["bugs"][0]
+    assert bug["brief_tip"]
+    assert bug["mentor_explanation"]
+    assert len(bug["how_to_fix_steps"]) == 2
+    assert bug["better_coding_practice"]
 
 
 def test_ai_generate_tb_schema_and_anti_oracle(
@@ -234,7 +298,7 @@ def test_live_closed_loop_diagnose_and_reverify_in_docker() -> None:
     sim_before = sim_before_resp.json()
     assert sim_before["passed"] is False
 
-    # 3. Real Gemini diagnosis grounded on real tool outputs
+    # 3. Real Gemini diagnosis grounded on real tool outputs (autofix mode)
     diag_resp = client.post(
         "/api/ai/diagnose",
         json={
@@ -245,12 +309,17 @@ def test_live_closed_loop_diagnose_and_reverify_in_docker() -> None:
             "lint_issues": analyze_data["lint_issues"],
             "simulation_result": sim_before,
             "spec": spec_text,
+            "mode": "autofix",
         },
     )
     assert diag_resp.status_code == 200, diag_resp.text
     diag_data = diag_resp.json()
     assert diag_data["verification_status"] == "unverified"
+    assert diag_data["mode_used"] == "autofix"
     assert len(diag_data["bugs"]) >= 1
+    assert diag_data["bugs"][0]["brief_tip"]
+    assert diag_data["bugs"][0]["mentor_explanation"]
+    assert diag_data["overall_pro_tip"]
     assert diag_data["fixed_code"].strip()
 
     # 4. Feed AI's fixed_code back into real Docker simulation -> must PASS!

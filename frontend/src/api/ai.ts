@@ -2,6 +2,8 @@ import type { LintIssue, PortInfo } from "./analyze";
 import { ApiError, postJson } from "./client";
 import type { SimulateResponse } from "./simulate";
 
+export type AiMode = "mentor" | "autofix";
+
 export interface DiagnoseRequest {
   filename: string;
   code: string;
@@ -10,6 +12,7 @@ export interface DiagnoseRequest {
   lint_issues?: LintIssue[];
   simulation_result?: SimulateResponse | null;
   spec?: string | null;
+  mode?: AiMode;
 }
 
 export interface BugExplanation {
@@ -18,6 +21,10 @@ export interface BugExplanation {
   severity: "error" | "warning" | "functional";
   root_cause: string;
   evidence: string;
+  brief_tip: string;
+  mentor_explanation: string;
+  how_to_fix_steps: string[];
+  better_coding_practice: string;
 }
 
 export interface DiagnoseResponse {
@@ -26,6 +33,8 @@ export interface DiagnoseResponse {
   fixed_code: string;
   verification_status: "unverified";
   model_used: string;
+  mode_used: AiMode;
+  overall_pro_tip: string;
 }
 
 export interface GenerateTbRequest {

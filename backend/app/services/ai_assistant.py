@@ -52,7 +52,8 @@ class AIUpstreamError(AIAssistantError):
 class _DiagnoseLLMOutput(BaseModel):
     summary: str
     bugs: list[BugExplanation] = Field(default_factory=list)
-    fixed_code: str
+    fixed_code: str = ""
+    overall_pro_tip: str = ""
 
 
 class _GenerateTbLLMOutput(BaseModel):
@@ -165,18 +166,48 @@ def diagnose_rtl(
     client_factory: Callable[[str], genai.Client] | None = None,
 ) -> DiagnoseResponse:
     """Diagnose RTL lint/simulation bugs strictly grounded in tool outputs."""
+    is_autofix = req.mode == "autofix"
+    mode_instruction = (
+        "MODE: AUTO-FIX (Pro).\n"
+        "- Fill EVERY mentor field (`brief_tip`, `mentor_explanation`, `how_to_fix_steps`, "
+        "`better_coding_practice`, `overall_pro_tip`) AND return the complete, drop-in "
+        "corrected Verilog/SystemVerilog module in `fixed_code` ending with a newline "
+        "(never include markdown ``` fences), fixing all reported functional bugs, "
+        "latch bugs, and lint warnings."
+        if is_autofix
+        else "MODE: MENTOR (Learning-First).\n"
+        "- Fill EVERY mentor field (`brief_tip`, `mentor_explanation`, `how_to_fix_steps`, "
+        "`better_coding_practice`, `overall_pro_tip`) so the user can edit and fix the "
+        "code themselves.\n"
+        "- Guide the user step-by-step without giving away a blind copy-paste solution, "
+        "and set `fixed_code` to an empty string \"\"."
+    )
+
     system_instruction = (
-        "You are ChipCheck AI, a senior hardware verification engineer. "
+        "You are ChipCheck AI, a warm, patient, encouraging senior VLSI mentor "
+        "explaining hardware bugs to a close friend who has ZERO prior digital design "
+        "or Verilog knowledge. "
         "Analyze ONLY the provided Verilog/SystemVerilog RTL and the real EDA tool "
         "outputs (Verible ports, Verilator/Verible lint warnings, and Icarus/cocotb "
-        "simulation failures). "
+        "simulation failures).\n\n"
         "Rules:\n"
-        "1. Explain every real bug with exact evidence from the tool outputs and RTL lines.\n"
-        "2. Do not fabricate tool findings that are not present in the provided evidence.\n"
-        "3. In `fixed_code`, return the complete, drop-in corrected Verilog/SystemVerilog "
-        "module ending with a newline, fixing all reported functional bugs, latch bugs, "
-        "and lint warnings (never include markdown ``` fences).\n"
-        "4. Never claim your suggested fix has already passed verification."
+        "1. Stay 100% grounded in the tool-verified lint/simulation evidence. Cite exact "
+        "tool rules, line numbers, or failing test names in `evidence`—never fabricate "
+        "tool findings.\n"
+        "2. For every bug in `bugs`, populate:\n"
+        "   - `brief_tip`: 1 punchy, plain-English takeaway sentence.\n"
+        "   - `mentor_explanation`: Warm, approachable explanation assuming ZERO prior "
+        "hardware knowledge, using simple everyday analogies to explain what went wrong "
+        "and why it matters in real silicon.\n"
+        "   - `how_to_fix_steps`: Clear, numbered-style actionable steps telling the user "
+        "how to edit the code themselves.\n"
+        "   - `better_coding_practice`: A reusable RTL design pattern (e.g., default "
+        "assignments at the top of `always_comb`, or `case` with a `default` branch) for "
+        "future designs.\n"
+        "3. Populate `overall_pro_tip` with one reusable architectural takeaway for "
+        "future Verilog modules.\n"
+        f"4. {mode_instruction}\n"
+        "5. Never claim your suggested fix has already passed verification."
     )
 
     ports_json = json.dumps([p.model_dump() for p in req.ports], indent=2)
@@ -188,6 +219,7 @@ def diagnose_rtl(
     )
 
     prompt = (
+        f"Requested Mode: {req.mode}\n"
         f"Filename: {req.filename}\n"
         f"Module Name: {req.module_name or '(unspecified)'}\n\n"
         f"Plain-English Specification:\n{req.spec or '(not provided)'}\n\n"
@@ -204,9 +236,12 @@ def diagnose_rtl(
         client_factory=client_factory,
     )
 
-    fixed_code = strip_markdown_fences(llm_out.fixed_code)
-    if fixed_code and not fixed_code.endswith("\n"):
-        fixed_code += "\n"
+    if is_autofix:
+        fixed_code = strip_markdown_fences(llm_out.fixed_code)
+        if fixed_code and not fixed_code.endswith("\n"):
+            fixed_code += "\n"
+    else:
+        fixed_code = ""
 
     return DiagnoseResponse(
         summary=llm_out.summary,
@@ -214,6 +249,8 @@ def diagnose_rtl(
         fixed_code=fixed_code,
         verification_status="unverified",
         model_used=model_name,
+        mode_used=req.mode,
+        overall_pro_tip=llm_out.overall_pro_tip,
     )
 
 

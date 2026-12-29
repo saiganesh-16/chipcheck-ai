@@ -87,16 +87,21 @@ class DiagnoseRequest(BaseModel):
     lint_issues: list[LintIssue] = Field(default_factory=list)
     simulation_result: SimulateResponse | None = None
     spec: str | None = None
+    mode: Literal["mentor", "autofix"] = "mentor"
 
 
 class BugExplanation(BaseModel):
-    """Structured explanation of a single lint or functional bug."""
+    """Structured mentor-friendly explanation of a single lint or functional bug."""
 
     title: str
     line: int | None = None
     severity: Literal["error", "warning", "functional"]
     root_cause: str
     evidence: str
+    brief_tip: str = ""
+    mentor_explanation: str = ""
+    how_to_fix_steps: list[str] = Field(default_factory=list)
+    better_coding_practice: str = ""
 
 
 class DiagnoseResponse(BaseModel):
@@ -104,9 +109,11 @@ class DiagnoseResponse(BaseModel):
 
     summary: str
     bugs: list[BugExplanation]
-    fixed_code: str
+    fixed_code: str = ""
     verification_status: Literal["unverified"] = "unverified"
     model_used: str
+    mode_used: Literal["mentor", "autofix"] = "mentor"
+    overall_pro_tip: str = ""
 
 
 class GenerateTbRequest(BaseModel):
