@@ -76,3 +76,55 @@ class SimulateResponse(BaseModel):
     raw_sim_output: str
     execution_time_ms: int = Field(..., ge=0)
 
+
+class DiagnoseRequest(BaseModel):
+    """Input payload for grounded AI RTL bug diagnosis and fix generation."""
+
+    filename: str = Field(..., min_length=1)
+    code: str
+    module_name: str | None = None
+    ports: list[PortInfo] = Field(default_factory=list)
+    lint_issues: list[LintIssue] = Field(default_factory=list)
+    simulation_result: SimulateResponse | None = None
+    spec: str | None = None
+
+
+class BugExplanation(BaseModel):
+    """Structured explanation of a single lint or functional bug."""
+
+    title: str
+    line: int | None = None
+    severity: Literal["error", "warning", "functional"]
+    root_cause: str
+    evidence: str
+
+
+class DiagnoseResponse(BaseModel):
+    """Grounded AI diagnosis output (always marked unverified until re-run in Docker)."""
+
+    summary: str
+    bugs: list[BugExplanation]
+    fixed_code: str
+    verification_status: Literal["unverified"] = "unverified"
+    model_used: str
+
+
+class GenerateTbRequest(BaseModel):
+    """Input payload for spec-driven cocotb testbench generation."""
+
+    filename: str = Field(..., min_length=1)
+    code: str
+    module_name: str = Field(..., min_length=1)
+    ports: list[PortInfo] = Field(default_factory=list)
+    spec: str = Field(..., min_length=1)
+
+
+class GenerateTbResponse(BaseModel):
+    """Generated cocotb 2.1.0 testbench and test plan (marked unverified)."""
+
+    testbench_code: str
+    test_plan: list[str]
+    verification_status: Literal["unverified"] = "unverified"
+    model_used: str
+
+

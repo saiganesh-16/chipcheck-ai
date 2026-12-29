@@ -3,6 +3,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.ai import router as ai_router
 from app.api.analyze import router as analyze_router
 from app.api.simulate import router as simulate_router
 from app.models.schemas import HealthResponse
@@ -10,7 +11,7 @@ from app.models.schemas import HealthResponse
 app = FastAPI(
     title="ChipCheck AI Backend",
     version="0.1.0",
-    description="Deterministic EDA static parsing, linting, and simulation API.",
+    description="Deterministic EDA static parsing, linting, simulation, and AI assistant API.",
 )
 
 app.add_middleware(
@@ -26,6 +27,7 @@ app.add_middleware(
 
 app.include_router(analyze_router)
 app.include_router(simulate_router)
+app.include_router(ai_router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["health"])
