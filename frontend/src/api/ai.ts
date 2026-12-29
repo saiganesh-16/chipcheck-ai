@@ -1,0 +1,66 @@
+import type { LintIssue, PortInfo } from "./analyze";
+import { ApiError, postJson } from "./client";
+import type { SimulateResponse } from "./simulate";
+
+export interface DiagnoseRequest {
+  filename: string;
+  code: string;
+  module_name?: string | null;
+  ports?: PortInfo[];
+  lint_issues?: LintIssue[];
+  simulation_result?: SimulateResponse | null;
+  spec?: string | null;
+}
+
+export interface BugExplanation {
+  title: string;
+  line: number | null;
+  severity: "error" | "warning" | "functional";
+  root_cause: string;
+  evidence: string;
+}
+
+export interface DiagnoseResponse {
+  summary: string;
+  bugs: BugExplanation[];
+  fixed_code: string;
+  verification_status: "unverified";
+  model_used: string;
+}
+
+export interface GenerateTbRequest {
+  filename: string;
+  code: string;
+  module_name: string;
+  ports: PortInfo[];
+  spec: string;
+}
+
+export interface GenerateTbResponse {
+  testbench_code: string;
+  test_plan: string[];
+  verification_status: "unverified";
+  model_used: string;
+}
+
+export { ApiError as AiApiError };
+
+export function diagnoseRtl(
+  request: DiagnoseRequest
+): Promise<DiagnoseResponse> {
+  return postJson<DiagnoseRequest, DiagnoseResponse>(
+    "/api/ai/diagnose",
+    request,
+    60
+  );
+}
+
+export function generateTestbench(
+  request: GenerateTbRequest
+): Promise<GenerateTbResponse> {
+  return postJson<GenerateTbRequest, GenerateTbResponse>(
+    "/api/ai/generate-tb",
+    request,
+    60
+  );
+}

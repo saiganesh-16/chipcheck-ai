@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Editor, { type Monaco, type OnMount } from "@monaco-editor/react";
 import type { editor } from "monaco-editor";
-import { AlertCircle, Code2, FlaskConical, X } from "lucide-react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronRight,
+  Code2,
+  FileText,
+  FlaskConical,
+  Loader2,
+  Sparkles,
+  Wand2,
+  X,
+} from "lucide-react";
+import {
+  diagnoseRtl,
+  generateTestbench,
+  type DiagnoseResponse,
+} from "./api/ai";
 import {
   analyzeRtl,
   type AnalyzeResponse,
@@ -12,11 +28,18 @@ import { ResultsPanel } from "./components/ResultsPanel";
 import { TopBar } from "./components/TopBar";
 import {
   BENCHMARK_PRESETS,
+  DEFAULT_ALU_SPEC,
   DEFAULT_ALU_TESTBENCH,
   type BenchmarkPreset,
 } from "./presets/benchmarks";
 
 type EditorTab = "rtl" | "testbench";
+
+interface AiTbInfo {
+  testPlan: string[];
+  modelUsed: string;
+  unverified: boolean;
+}
 
 const MARKER_OWNER = "chipcheck-static-lint";
 
@@ -31,15 +54,23 @@ export function App() {
   const [filename, setFilename] = useState("alu_8bit.v");
   const [code, setCode] = useState(defaultPreset.code);
   const [testbenchCode, setTestbenchCode] = useState(DEFAULT_ALU_TESTBENCH);
+  const [specText, setSpecText] = useState(DEFAULT_ALU_SPEC);
+  const [isSpecOpen, setIsSpecOpen] = useState(false);
+
   const [activeTab, setActiveTab] = useState<EditorTab>("rtl");
   const [activePresetId, setActivePresetId] =
     useState<BenchmarkPreset["id"] | null>(defaultPreset.id);
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [isSimulating, setIsSimulating] = useState(false);
+  const [isDiagnosing, setIsDiagnosing] = useState(false);
+  const [isGeneratingTb, setIsGeneratingTb] = useState(false);
+
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [result, setResult] = useState<AnalyzeResponse | null>(null);
   const [simResult, setSimResult] = useState<SimulateResponse | null>(null);
+  const [aiDiagnosis, setAiDiagnosis] = useState<DiagnoseResponse | null>(null);
+  const [aiTbInfo, setAiTbInfo] = useState<AiTbInfo | null>(null);
 
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
@@ -108,6 +139,7 @@ export function App() {
     setCode(preset.code);
     setResult(null);
     setSimResult(null);
+    setAiDiagnosis(null);
     setErrorMessage(null);
     setActiveTab("rtl");
   };
@@ -124,7 +156,13 @@ export function App() {
     }
   };
 
-  const resolveTopModule = (): string | null => {
+  const resolveTopModule = (
+    analyzeData?: AnalyzeResponse | null,
+    rtlCode?: string
+  ): string | null => {
+    if (analyzeData?.module_name) {
+      return analyzeData.module_name;
+    }
     if (result?.module_name) {
       return result.module_name;
     }
@@ -132,14 +170,14 @@ export function App() {
       const preset = BENCHMARK_PRESETS.find((p) => p.id === activePresetId);
       if (preset?.topModule) return preset.topModule;
     }
-    return parseTopModuleFromCode(code);
+    return parseTopModuleFromCode(rtlCode ?? code);
   };
 
-  const handleRunAnalysis = async () => {
+  const handleRunAnalysis = async (): Promise<AnalyzeResponse | null> => {
     const trimmedFilename = filename.trim();
     if (!trimmedFilename) {
       setErrorMessage("Please enter a Verilog filename before running analysis.");
-      return;
+      return null;
     }
 
     setIsAnalyzing(true);
@@ -150,24 +188,26 @@ export function App() {
         code,
       });
       setResult(response);
+      return response;
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : "Unexpected error while running static analysis.";
       setErrorMessage(msg);
+      return null;
     } finally {
       setIsAnalyzing(false);
     }
   };
 
-  const handleRunSimulation = async () => {
+  const handleRunSimulation = async (): Promise<SimulateResponse | null> => {
     const trimmedFilename = filename.trim();
     if (!trimmedFilename) {
       setErrorMessage(
         "Please enter a Verilog filename before running simulation."
       );
-      return;
+      return null;
     }
 
     const topModule = resolveTopModule();
@@ -175,7 +215,7 @@ export function App() {
       setErrorMessage(
         "Could not determine top-level module name. Run Static Analysis or declare `module <name>` in your RTL."
       );
-      return;
+      return null;
     }
 
     setIsSimulating(true);
@@ -188,18 +228,181 @@ export function App() {
         testbench_code: testbenchCode,
       });
       setSimResult(response);
+      setAiTbInfo((prev) => (prev ? { ...prev, unverified: false } : null));
+      return response;
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
           : "Unexpected error while running simulation.";
       setErrorMessage(msg);
+      return null;
     } finally {
       setIsSimulating(false);
     }
   };
 
-  const handleSelectIssue = (issue: LintIssue) => {
+  const handleAskAiDiagnose = async () => {
+    const trimmedFilename = filename.trim();
+    if (!trimmedFilename) {
+      setErrorMessage("Please enter a Verilog filename before diagnosing.");
+      return;
+    }
+
+    setErrorMessage(null);
+
+    let analysisContext = result;
+    if (!analysisContext) {
+      analysisContext = await handleRunAnalysis();
+      if (!analysisContext) return;
+    }
+
+    setIsDiagnosing(true);
+    try {
+      const diagnosis = await diagnoseRtl({
+        filename: trimmedFilename,
+        code,
+        module_name: analysisContext.module_name || resolveTopModule(analysisContext),
+        ports: analysisContext.ports,
+        lint_issues: analysisContext.lint_issues,
+        simulation_result: simResult,
+        spec: specText.trim() || null,
+      });
+      setAiDiagnosis(diagnosis);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unexpected error while calling AI diagnosis.";
+      setErrorMessage(msg);
+    } finally {
+      setIsDiagnosing(false);
+    }
+  };
+
+  const handleGenerateTestbench = async () => {
+    const trimmedFilename = filename.trim();
+    if (!trimmedFilename) {
+      setErrorMessage(
+        "Please enter a Verilog filename before generating a testbench."
+      );
+      return;
+    }
+    if (!specText.trim()) {
+      setErrorMessage(
+        "Please provide a plain-English design specification before generating a testbench."
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+
+    let analysisContext = result;
+    if (!analysisContext || !analysisContext.module_name) {
+      analysisContext = await handleRunAnalysis();
+      if (!analysisContext) return;
+    }
+
+    const moduleName = resolveTopModule(analysisContext);
+    if (!moduleName) {
+      setErrorMessage(
+        "Could not extract a Verilog module name for testbench generation."
+      );
+      return;
+    }
+
+    setIsGeneratingTb(true);
+    try {
+      const tbResponse = await generateTestbench({
+        filename: trimmedFilename,
+        code,
+        module_name: moduleName,
+        ports: analysisContext.ports,
+        spec: specText,
+      });
+      setTestbenchCode(tbResponse.testbench_code);
+      setSimResult(null);
+      setAiTbInfo({
+        testPlan: tbResponse.test_plan,
+        modelUsed: tbResponse.model_used,
+        unverified: true,
+      });
+      setActiveTab("testbench");
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unexpected error while generating testbench.";
+      setErrorMessage(msg);
+    } finally {
+      setIsGeneratingTb(false);
+    }
+  };
+
+  const handleApplyFixAndVerify = async (fixedCode: string) => {
+    const trimmedFilename = filename.trim();
+    if (!trimmedFilename) {
+      setErrorMessage("Please enter a Verilog filename before verifying.");
+      return;
+    }
+
+    setCode(fixedCode);
+    setActivePresetId(null);
+    setAiDiagnosis(null);
+    setResult(null);
+    setSimResult(null);
+    setErrorMessage(null);
+    setActiveTab("rtl");
+
+    let freshAnalysis: AnalyzeResponse | null = null;
+    setIsAnalyzing(true);
+    try {
+      freshAnalysis = await analyzeRtl({
+        filename: trimmedFilename,
+        code: fixedCode,
+      });
+      setResult(freshAnalysis);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unexpected error while re-analyzing fixed RTL.";
+      setErrorMessage(msg);
+      return;
+    } finally {
+      setIsAnalyzing(false);
+    }
+
+    const topModule = resolveTopModule(freshAnalysis, fixedCode);
+    if (!topModule) {
+      setErrorMessage(
+        "Applied fix, but could not determine top-level module name for simulation."
+      );
+      return;
+    }
+
+    setIsSimulating(true);
+    try {
+      const freshSim = await simulateRtl({
+        filename: trimmedFilename,
+        code: fixedCode,
+        top_module: topModule,
+        testbench_code: testbenchCode,
+      });
+      setSimResult(freshSim);
+      setAiTbInfo((prev) => (prev ? { ...prev, unverified: false } : null));
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Unexpected error while re-simulating fixed RTL.";
+      setErrorMessage(msg);
+    } finally {
+      setIsSimulating(false);
+    }
+  };
+
+  const handleJumpToLine = (line: number, column = 1) => {
     if (activeTab !== "rtl") {
       setActiveTab("rtl");
     }
@@ -207,21 +410,26 @@ export function App() {
       const editorInstance = editorRef.current;
       if (!editorInstance) return;
       const model = editorInstance.getModel();
-      const maxLine = model ? model.getLineCount() : issue.line;
-      const lineNumber = Math.min(Math.max(issue.line, 1), maxLine);
-      const maxCol = model ? model.getLineMaxColumn(lineNumber) : issue.column;
-      const column = Math.min(Math.max(issue.column, 1), maxCol);
+      const maxLine = model ? model.getLineCount() : line;
+      const lineNumber = Math.min(Math.max(line, 1), maxLine);
+      const maxCol = model ? model.getLineMaxColumn(lineNumber) : column;
+      const safeCol = Math.min(Math.max(column, 1), maxCol);
 
       editorInstance.revealLineInCenter(lineNumber);
-      editorInstance.setPosition({ lineNumber, column });
+      editorInstance.setPosition({ lineNumber, column: safeCol });
       editorInstance.focus();
     });
+  };
+
+  const handleSelectIssue = (issue: LintIssue) => {
+    handleJumpToLine(issue.line, issue.column);
   };
 
   const editorPath =
     activeTab === "rtl" ? filename.trim() || "untitled.v" : "test_alu_8bit.py";
   const editorLanguage = activeTab === "rtl" ? "systemverilog" : "python";
   const editorValue = activeTab === "rtl" ? code : testbenchCode;
+  const isBusy = isAnalyzing || isSimulating || isDiagnosing || isGeneratingTb;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
@@ -232,8 +440,12 @@ export function App() {
         onSelectPreset={handleSelectPreset}
         onRunAnalysis={handleRunAnalysis}
         onRunSimulation={handleRunSimulation}
+        onAskAiDiagnose={handleAskAiDiagnose}
         isAnalyzing={isAnalyzing}
         isSimulating={isSimulating}
+        isDiagnosing={isDiagnosing}
+        isGeneratingTb={isGeneratingTb}
+        canDiagnose={Boolean(code.trim())}
       />
 
       {errorMessage && (
@@ -257,8 +469,67 @@ export function App() {
       )}
 
       <main className="flex min-h-0 flex-1 flex-col lg:flex-row">
-        {/* Left Pane (~60%): Tabbed Monaco Editor */}
+        {/* Left Pane (~60%): Spec Drawer + Tabbed Monaco Editor */}
         <section className="flex min-h-0 flex-1 flex-col border-b border-slate-800 lg:w-[60%] lg:flex-none lg:border-b-0 lg:border-r">
+          {/* Collapsible Design Spec Drawer */}
+          <div className="border-b border-slate-800 bg-slate-900/60">
+            <button
+              type="button"
+              onClick={() => setIsSpecOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs font-medium text-slate-300 transition-colors hover:bg-slate-900"
+            >
+              <span className="inline-flex items-center gap-2">
+                <FileText className="h-3.5 w-3.5 text-amber-300" />
+                Design Spec (for AI Testbench)
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+                {isSpecOpen ? "Collapse" : "Expand"}
+                {isSpecOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5" />
+                )}
+              </span>
+            </button>
+
+            {isSpecOpen && (
+              <div className="space-y-2 border-t border-slate-800 bg-slate-950/80 p-3">
+                <textarea
+                  value={specText}
+                  onChange={(e) => setSpecText(e.target.value)}
+                  rows={5}
+                  placeholder="Describe module behavior, inputs, outputs, and edge cases in plain English..."
+                  className="w-full rounded-lg border border-slate-700 bg-slate-900 p-2.5 font-mono text-xs leading-relaxed text-slate-100 placeholder:text-slate-600 focus:border-amber-500/60 focus:outline-none"
+                />
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] text-slate-400">
+                    Anti-Oracle: AI receives only extracted ports JSON + this
+                    spec (never your RTL body).
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleGenerateTestbench}
+                    disabled={isBusy}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-400/50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {isGeneratingTb ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <Wand2 className="h-3.5 w-3.5" />
+                        Generate Testbench with AI
+                      </>
+                    )}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Editor Tabs */}
           <div className="flex items-center justify-between border-b border-slate-800 bg-slate-900/80 px-2 pt-1.5">
             <div className="flex items-center gap-1" role="tablist">
               <button
@@ -288,10 +559,18 @@ export function App() {
               >
                 <FlaskConical className="h-3.5 w-3.5" />
                 Testbench (test_alu_8bit.py)
+                {aiTbInfo?.unverified && (
+                  <span className="inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.2 text-[10px] font-sans font-semibold text-amber-200">
+                    <Sparkles className="h-2.5 w-2.5" />
+                    AI (Unverified)
+                  </span>
+                )}
               </button>
             </div>
             <span className="px-2 pb-1 text-[11px] text-slate-500">
-              {activeTab === "rtl" ? "SystemVerilog / Verilog" : "Python (cocotb 2.1)"}
+              {activeTab === "rtl"
+                ? "SystemVerilog / Verilog"
+                : "Python (cocotb 2.1)"}
             </span>
           </div>
 
@@ -318,14 +597,20 @@ export function App() {
           </div>
         </section>
 
-        {/* Right Pane (~40%): Tool-Verified Results */}
+        {/* Right Pane (~40%): Tool-Verified Facts + AI Verification Assistant */}
         <section className="min-h-0 flex-1 lg:w-[40%] lg:flex-none">
           <ResultsPanel
             result={result}
             simResult={simResult}
+            aiDiagnosis={aiDiagnosis}
+            aiTbInfo={aiTbInfo}
             isAnalyzing={isAnalyzing}
             isSimulating={isSimulating}
+            isDiagnosing={isDiagnosing}
+            isGeneratingTb={isGeneratingTb}
             onSelectIssue={handleSelectIssue}
+            onJumpToLine={(line) => handleJumpToLine(line)}
+            onApplyFixAndVerify={handleApplyFixAndVerify}
           />
         </section>
       </main>

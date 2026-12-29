@@ -6,6 +6,21 @@ export interface BenchmarkPreset {
   code: string;
 }
 
+export const DEFAULT_ALU_SPEC = `Module: alu_8bit (Combinational 8-bit ALU)
+Inputs:
+- a [7:0]: 8-bit unsigned operand A
+- b [7:0]: 8-bit unsigned operand B
+- op [1:0]: operation selector
+Outputs:
+- result [7:0]: 8-bit unsigned output (wrapping modulo 256 on overflow/underflow)
+- zero: 1 if result == 0, else 0
+
+Operations:
+- op == 0 (2'b00): result = (a + b) & 0xFF
+- op == 1 (2'b01): result = (a - b) & 0xFF
+- op == 2 (2'b10): result = a & b
+- op == 3 (2'b11): result = a | b`;
+
 export const DEFAULT_ALU_TESTBENCH = `"""Cocotb 2.1.0 testbench for the 8-bit combinational ALU."""
 
 import cocotb

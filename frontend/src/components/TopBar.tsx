@@ -1,4 +1,11 @@
-import { Cpu, FileCode2, FlaskConical, Loader2, Play } from "lucide-react";
+import {
+  Cpu,
+  FileCode2,
+  FlaskConical,
+  Loader2,
+  Play,
+  Sparkles,
+} from "lucide-react";
 import { BENCHMARK_PRESETS, type BenchmarkPreset } from "../presets/benchmarks";
 
 interface TopBarProps {
@@ -8,8 +15,12 @@ interface TopBarProps {
   onSelectPreset: (preset: BenchmarkPreset) => void;
   onRunAnalysis: () => void;
   onRunSimulation: () => void;
+  onAskAiDiagnose: () => void;
   isAnalyzing: boolean;
   isSimulating: boolean;
+  isDiagnosing: boolean;
+  isGeneratingTb: boolean;
+  canDiagnose: boolean;
 }
 
 export function TopBar({
@@ -19,10 +30,14 @@ export function TopBar({
   onSelectPreset,
   onRunAnalysis,
   onRunSimulation,
+  onAskAiDiagnose,
   isAnalyzing,
   isSimulating,
+  isDiagnosing,
+  isGeneratingTb,
+  canDiagnose,
 }: TopBarProps) {
-  const isBusy = isAnalyzing || isSimulating;
+  const isBusy = isAnalyzing || isSimulating || isDiagnosing || isGeneratingTb;
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-4 py-2.5">
@@ -40,12 +55,12 @@ export function TopBar({
             </span>
           </div>
           <p className="text-[11px] text-slate-400">
-            Verible + Verilator Lint &amp; Icarus + cocotb Simulation
+            Verible + Verilator Lint, Icarus + cocotb Sim &amp; Grounded AI
           </p>
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
         <div
           className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5"
           role="group"
@@ -83,7 +98,7 @@ export function TopBar({
             onChange={(e) => onFilenameChange(e.target.value)}
             placeholder="alu_8bit.v"
             spellCheck={false}
-            className="w-36 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none"
+            className="w-32 bg-transparent font-mono text-xs text-slate-100 placeholder:text-slate-600 focus:outline-none"
           />
         </label>
 
@@ -91,7 +106,7 @@ export function TopBar({
           type="button"
           onClick={onRunAnalysis}
           disabled={isBusy}
-          className="inline-flex items-center gap-2 rounded-lg bg-cyan-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-cyan-400 focus:outline-none focus:ring-2 focus:ring-cyan-400/60 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isAnalyzing ? (
             <>
@@ -110,7 +125,7 @@ export function TopBar({
           type="button"
           onClick={onRunSimulation}
           disabled={isBusy}
-          className="inline-flex items-center gap-2 rounded-lg bg-emerald-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:cursor-not-allowed disabled:opacity-60"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 shadow-sm transition-colors hover:bg-emerald-400 focus:outline-none focus:ring-2 focus:ring-emerald-400/60 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {isSimulating ? (
             <>
@@ -121,6 +136,30 @@ export function TopBar({
             <>
               <FlaskConical className="h-3.5 w-3.5" />
               Run Simulation
+            </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onAskAiDiagnose}
+          disabled={isBusy || !canDiagnose}
+          title={
+            canDiagnose
+              ? "Explain tool-reported bugs and propose an unverified fix"
+              : "Run Static Analysis or Simulation first (or click with RTL loaded)"
+          }
+          className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/15 px-3 py-1.5 text-xs font-semibold text-amber-200 shadow-sm transition-colors hover:bg-amber-500/25 focus:outline-none focus:ring-2 focus:ring-amber-400/50 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          {isDiagnosing ? (
+            <>
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Diagnosing...
+            </>
+          ) : (
+            <>
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              Ask AI to Diagnose
             </>
           )}
         </button>

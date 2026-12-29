@@ -23,6 +23,12 @@ function formatHttpError(
       return `Payload exceeds the 100 KB sandbox size limit (HTTP 413)${detailSuffix}`;
     case 422:
       return `Validation or parse error (HTTP 422)${detailSuffix}`;
+    case 429:
+      return `AI rate limit exceeded (HTTP 429)${detailSuffix}`;
+    case 502:
+      return `Upstream AI service error (HTTP 502)${detailSuffix}`;
+    case 503:
+      return `AI assistant unavailable — check GEMINI_API_KEY in backend/.env (HTTP 503)${detailSuffix}`;
     case 504:
       return `Docker sandbox timed out after ${timeoutSeconds} seconds (HTTP 504)${detailSuffix}`;
     default:
