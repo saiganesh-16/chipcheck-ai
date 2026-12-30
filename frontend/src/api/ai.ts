@@ -1,8 +1,23 @@
 import type { LintIssue, PortInfo } from "./analyze";
-import { ApiError, postJson } from "./client";
+import { ApiError, getJson, postJson } from "./client";
 import type { SimulateResponse } from "./simulate";
 
 export type AiMode = "mentor" | "autofix";
+
+export interface ModelInfo {
+  id: string;
+  label: string;
+  provider: string;
+  is_local: boolean;
+  available: boolean;
+  is_default: boolean;
+  reason?: string | null;
+}
+
+export interface ModelsResponse {
+  default_model: string;
+  models: ModelInfo[];
+}
 
 export interface DiagnoseRequest {
   filename: string;
@@ -13,6 +28,7 @@ export interface DiagnoseRequest {
   simulation_result?: SimulateResponse | null;
   spec?: string | null;
   mode?: AiMode;
+  model?: string;
 }
 
 export interface BugExplanation {
@@ -43,6 +59,7 @@ export interface GenerateTbRequest {
   module_name: string;
   ports: PortInfo[];
   spec: string;
+  model?: string;
 }
 
 export interface GenerateTbResponse {
@@ -53,6 +70,10 @@ export interface GenerateTbResponse {
 }
 
 export { ApiError as AiApiError };
+
+export function fetchAiModels(): Promise<ModelsResponse> {
+  return getJson<ModelsResponse>("/api/ai/models", 10);
+}
 
 export function diagnoseRtl(
   request: DiagnoseRequest

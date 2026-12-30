@@ -1,4 +1,5 @@
 import {
+  Bot,
   Cpu,
   Crown,
   FileCode2,
@@ -6,9 +7,11 @@ import {
   GraduationCap,
   Loader2,
   Play,
+  RefreshCw,
+  ShieldCheck,
   Sparkles,
 } from "lucide-react";
-import type { AiMode } from "../api/ai";
+import type { AiMode, ModelInfo } from "../api/ai";
 import { BENCHMARK_PRESETS, type BenchmarkPreset } from "../presets/benchmarks";
 
 interface TopBarProps {
@@ -18,6 +21,11 @@ interface TopBarProps {
   onSelectPreset: (preset: BenchmarkPreset) => void;
   aiMode: AiMode;
   onAiModeChange: (mode: AiMode) => void;
+  models: ModelInfo[];
+  selectedModel: string;
+  onSelectModel: (modelId: string) => void;
+  onRefreshModels: () => void;
+  isRefreshingModels: boolean;
   onRunAnalysis: () => void;
   onRunSimulation: () => void;
   onAskAiDiagnose: () => void;
@@ -28,6 +36,16 @@ interface TopBarProps {
   canDiagnose: boolean;
 }
 
+function formatModelOptionText(model: ModelInfo): string {
+  const cleanLabel = model.label.replace(/\s*\(Local IP-Safe\)\s*$/i, "");
+  const scopeTag = model.is_local ? "Local (IP-Safe)" : "Cloud";
+  if (model.available) {
+    return `${cleanLabel} · ${scopeTag}`;
+  }
+  const reasonText = model.reason ? ` — ${model.reason}` : " — Unavailable";
+  return `${cleanLabel} · ${scopeTag}${reasonText}`;
+}
+
 export function TopBar({
   filename,
   onFilenameChange,
@@ -35,6 +53,11 @@ export function TopBar({
   onSelectPreset,
   aiMode,
   onAiModeChange,
+  models,
+  selectedModel,
+  onSelectModel,
+  onRefreshModels,
+  isRefreshingModels,
   onRunAnalysis,
   onRunSimulation,
   onAskAiDiagnose,
@@ -45,6 +68,23 @@ export function TopBar({
   canDiagnose,
 }: TopBarProps) {
   const isBusy = isAnalyzing || isSimulating || isDiagnosing || isGeneratingTb;
+  const activeModelInfo = models.find((m) => m.id === selectedModel);
+  const isSelectedLocal = Boolean(activeModelInfo?.is_local);
+
+  const unavailableSummary = models
+    .filter((m) => !m.available && m.reason)
+    .map((m) => `${m.label}: ${m.reason}`)
+    .join("\n");
+
+  const selectorTooltip = activeModelInfo
+    ? [
+        `${activeModelInfo.label} (${activeModelInfo.is_local ? "Local IP-Safe" : "Cloud"})`,
+        activeModelInfo.reason ?? "",
+        unavailableSummary ? `\nUnavailable models:\n${unavailableSummary}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "Select AI model (Cloud or Local IP-Safe Ollama)";
 
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 bg-slate-900/95 px-4 py-2.5">
@@ -143,6 +183,77 @@ export function TopBar({
             <Crown className="h-3.5 w-3.5 text-amber-300" />
             Pro Auto-Fix
           </button>
+        </div>
+
+        {/* Multi-Model Selector + Refresh + IP-Safe Local Badge */}
+        <div className="flex items-center gap-1.5">
+          <div
+            className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-950 px-2 py-1 text-xs focus-within:border-cyan-500/70"
+            title={selectorTooltip}
+          >
+            <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+            <label htmlFor="ai-model-selector" className="sr-only">
+              AI Model
+            </label>
+            <select
+              id="ai-model-selector"
+              value={selectedModel}
+              onChange={(e) => onSelectModel(e.target.value)}
+              disabled={isBusy || models.length === 0}
+              title={selectorTooltip}
+              className="max-w-[230px] cursor-pointer bg-slate-950 text-xs font-medium text-slate-100 focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {models.length === 0 ? (
+                <option value="" className="bg-slate-950 text-slate-400">
+                  Loading models...
+                </option>
+              ) : (
+                models.map((model) => (
+                  <option
+                    key={model.id}
+                    value={model.id}
+                    disabled={!model.available}
+                    title={
+                      model.available
+                        ? `${model.label} (${model.is_local ? "Local IP-Safe" : "Cloud"})`
+                        : model.reason ?? "Unavailable"
+                    }
+                    className={
+                      model.available
+                        ? "bg-slate-950 text-slate-100"
+                        : "bg-slate-950 text-slate-500"
+                    }
+                  >
+                    {formatModelOptionText(model)}
+                  </option>
+                ))
+              )}
+            </select>
+            <button
+              type="button"
+              onClick={onRefreshModels}
+              disabled={isBusy || isRefreshingModels}
+              aria-label="Refresh AI models"
+              title="Re-probe local Ollama and refresh model availability"
+              className="rounded p-1 text-slate-400 transition-colors hover:bg-slate-800 hover:text-cyan-300 focus:outline-none focus:ring-1 focus:ring-cyan-400/50 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${
+                  isRefreshingModels ? "animate-spin text-cyan-300" : ""
+                }`}
+              />
+            </button>
+          </div>
+
+          {isSelectedLocal && (
+            <span
+              title="RTL and prompts stay 100% on your local machine via Ollama"
+              className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-1 text-[11px] font-semibold text-emerald-300"
+            >
+              <ShieldCheck className="h-3 w-3" />
+              IP-Safe Local
+            </span>
+          )}
         </div>
 
         <button

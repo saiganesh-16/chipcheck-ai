@@ -81,6 +81,58 @@ function isErrorSeverity(severity: string): boolean {
   return severity.toLowerCase() === "error";
 }
 
+function formatModelUsed(modelUsed: string): {
+  displayName: string;
+  isLocal: boolean;
+} {
+  const isLocal = modelUsed.startsWith("ollama_chat/");
+  const slashIdx = modelUsed.indexOf("/");
+  if (slashIdx === -1) {
+    return { displayName: modelUsed, isLocal };
+  }
+  const provider = modelUsed.slice(0, slashIdx).toLowerCase();
+  const modelName = modelUsed.slice(slashIdx + 1);
+  const providerLabels: Record<string, string> = {
+    gemini: "Gemini",
+    openai: "OpenAI",
+    anthropic: "Anthropic",
+    ollama_chat: "Ollama",
+    ollama: "Ollama",
+  };
+  const prefix = providerLabels[provider] ?? provider;
+  return {
+    displayName: `${prefix} · ${modelName}`,
+    isLocal,
+  };
+}
+
+function ModelBadgePill({
+  modelUsed,
+  labelPrefix = "",
+}: {
+  modelUsed: string;
+  labelPrefix?: string;
+}) {
+  const { displayName, isLocal } = formatModelUsed(modelUsed);
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <span
+        title={modelUsed}
+        className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300"
+      >
+        {labelPrefix}
+        {displayName}
+      </span>
+      {isLocal && (
+        <span className="inline-flex items-center gap-1 rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+          <ShieldCheck className="h-2.5 w-2.5" />
+          Local IP-Safe
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function ResultsPanel({
   result,
   simResult,
@@ -551,10 +603,8 @@ export function ResultsPanel({
                   <span className="text-xs font-semibold text-slate-200">
                     Generated Cocotb Test Plan
                   </span>
-                  <div className="flex items-center gap-1.5">
-                    <span className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
-                      {aiTbInfo.modelUsed}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <ModelBadgePill modelUsed={aiTbInfo.modelUsed} />
                     <span
                       className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
                         aiTbInfo.unverified
@@ -584,9 +634,10 @@ export function ResultsPanel({
                   <span className="text-[11px] font-medium text-slate-400">
                     Mentor Summary
                   </span>
-                  <span className="rounded border border-slate-700 bg-slate-900 px-2 py-0.5 font-mono text-[10px] text-slate-300">
-                    Model: {aiDiagnosis.model_used}
-                  </span>
+                  <ModelBadgePill
+                    modelUsed={aiDiagnosis.model_used}
+                    labelPrefix="Model: "
+                  />
                 </div>
 
                 <p className="rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs leading-relaxed text-slate-200">

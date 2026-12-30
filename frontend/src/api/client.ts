@@ -28,7 +28,7 @@ function formatHttpError(
     case 502:
       return `Upstream AI service error (HTTP 502)${detailSuffix}`;
     case 503:
-      return `AI assistant unavailable — check GEMINI_API_KEY in backend/.env (HTTP 503)${detailSuffix}`;
+      return `AI model unavailable — check provider API key or local Ollama runtime (HTTP 503)${detailSuffix}`;
     case 504:
       return `Docker sandbox timed out after ${timeoutSeconds} seconds (HTTP 504)${detailSuffix}`;
     default:
@@ -36,20 +36,14 @@ function formatHttpError(
   }
 }
 
-export async function postJson<TReq, TRes>(
+async function requestJson<TRes>(
   path: string,
-  payload: TReq,
+  init: RequestInit,
   timeoutSeconds: number
 ): Promise<TRes> {
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${path}`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(payload),
-    });
+    response = await fetch(`${API_BASE_URL}${path}`, init);
   } catch {
     throw new ApiError(
       `Cannot reach the ChipCheck AI backend at ${API_BASE_URL}. Make sure the FastAPI server is running.`
@@ -81,4 +75,29 @@ export async function postJson<TReq, TRes>(
   }
 
   return (await response.json()) as TRes;
+}
+
+export function getJson<TRes>(
+  path: string,
+  timeoutSeconds = 10
+): Promise<TRes> {
+  return requestJson<TRes>(path, { method: "GET" }, timeoutSeconds);
+}
+
+export function postJson<TReq, TRes>(
+  path: string,
+  payload: TReq,
+  timeoutSeconds: number
+): Promise<TRes> {
+  return requestJson<TRes>(
+    path,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+    timeoutSeconds
+  );
 }

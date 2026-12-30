@@ -22,9 +22,11 @@ import {
 } from "lucide-react";
 import {
   diagnoseRtl,
+  fetchAiModels,
   generateTestbench,
   type AiMode,
   type DiagnoseResponse,
+  type ModelInfo,
 } from "./api/ai";
 import {
   analyzeRtl,
@@ -72,6 +74,9 @@ export function App() {
   const [activePresetId, setActivePresetId] =
     useState<BenchmarkPreset["id"] | null>(defaultPreset.id);
   const [aiMode, setAiMode] = useState<AiMode>("mentor");
+  const [models, setModels] = useState<ModelInfo[]>([]);
+  const [selectedModel, setSelectedModel] = useState<string>("");
+  const [isRefreshingModels, setIsRefreshingModels] = useState(false);
 
   const [leftPanePct, setLeftPanePct] = useState(DEFAULT_LEFT_PANE_PCT);
   const [isDraggingDivider, setIsDraggingDivider] = useState(false);
@@ -90,6 +95,47 @@ export function App() {
   const splitContainerRef = useRef<HTMLElement | null>(null);
   const editorRef = useRef<editor.IStandaloneCodeEditor | null>(null);
   const monacoRef = useRef<Monaco | null>(null);
+
+  const refreshModels = useCallback(async (showError = false) => {
+    setIsRefreshingModels(true);
+    try {
+      const res = await fetchAiModels();
+      setModels(res.models);
+      setSelectedModel((prev) => {
+        const prevInfo = prev
+          ? res.models.find((m) => m.id === prev)
+          : undefined;
+        if (prevInfo && prevInfo.available) {
+          return prevInfo.id;
+        }
+        const defaultEntry = res.models.find(
+          (m) => m.id === res.default_model
+        );
+        if (defaultEntry?.available) {
+          return defaultEntry.id;
+        }
+        const firstAvailable = res.models.find((m) => m.available);
+        if (firstAvailable) {
+          return firstAvailable.id;
+        }
+        return res.default_model;
+      });
+    } catch (err) {
+      if (showError) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Failed to refresh AI model catalog.";
+        setErrorMessage(msg);
+      }
+    } finally {
+      setIsRefreshingModels(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshModels(false);
+  }, [refreshModels]);
 
   useEffect(() => {
     if (!isDraggingDivider) return;
@@ -325,6 +371,7 @@ export function App() {
         simulation_result: simResult,
         spec: specText.trim() || null,
         mode: effectiveMode,
+        model: selectedModel || undefined,
       });
       setAiDiagnosis(diagnosis);
     } catch (err) {
@@ -388,6 +435,7 @@ export function App() {
         module_name: moduleName,
         ports: analysisContext.ports,
         spec: specText,
+        model: selectedModel || undefined,
       });
       setTestbenchCode(tbResponse.testbench_code);
       setSimResult(null);
@@ -513,6 +561,11 @@ export function App() {
         onSelectPreset={handleSelectPreset}
         aiMode={aiMode}
         onAiModeChange={handleAiModeChange}
+        models={models}
+        selectedModel={selectedModel}
+        onSelectModel={setSelectedModel}
+        onRefreshModels={() => void refreshModels(true)}
+        isRefreshingModels={isRefreshingModels}
         onRunAnalysis={handleRunAnalysis}
         onRunSimulation={handleRunSimulation}
         onAskAiDiagnose={() => void handleAskAiDiagnose()}
